@@ -1,0 +1,634 @@
+{
+  "briefproof": 1,
+  "project": "ms",
+  "kind": "check",
+  "run": ".briefproof/runs/20261123-2254-ms",
+  "checkedAt": "2026-11-23T21:02:17.609Z",
+  "ok": true,
+  "counts": {
+    "requirements": 58,
+    "verified": 54,
+    "partly": 4,
+    "failed": 0,
+    "open": 0,
+    "deferred": 0,
+    "dropped": 0
+  },
+  "requirements": [
+    {
+      "id": "R01",
+      "quote": "Use this package to easily convert various time formats to milliseconds.",
+      "status": "done",
+      "note": "Script ran every README example against the packed build (ms-4.0.0.tgz): 240/240 matched",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/parse.test.ts",
+        "src/format.test.ts"
+      ]
+    },
+    {
+      "id": "R02",
+      "quote": "ms('2 days')  // 172800000",
+      "status": "done",
+      "note": "ms('2 days') returned 172800000 on the packed build",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R03",
+      "quote": "ms('1d')      // 86400000",
+      "status": "done",
+      "note": "ms('1d') returned 86400000",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R04",
+      "quote": "ms('10h')     // 36000000",
+      "status": "done",
+      "note": "ms('10h') returned 36000000",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R05",
+      "quote": "ms('2.5 hrs') // 9000000",
+      "status": "done",
+      "note": "ms('2.5 hrs') returned 9000000",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R06",
+      "quote": "ms('2h')      // 7200000",
+      "status": "done",
+      "note": "ms('2h') returned 7200000",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R07",
+      "quote": "ms('1m')      // 60000",
+      "status": "done",
+      "note": "ms('1m') returned 60000",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R08",
+      "quote": "ms('5s')      // 5000",
+      "status": "done",
+      "note": "ms('5s') returned 5000",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R09",
+      "quote": "ms('1y')      // 31557600000",
+      "status": "done",
+      "note": "ms('1y') returned 31557600000",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R10",
+      "quote": "ms('100')     // 100",
+      "status": "done",
+      "note": "ms('100') returned 100",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R11",
+      "quote": "ms('-3 days') // -259200000",
+      "status": "done",
+      "note": "ms('-3 days') returned -259200000",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R12",
+      "quote": "ms('-1h')     // -3600000",
+      "status": "done",
+      "note": "ms('-1h') returned -3600000",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R13",
+      "quote": "ms('-200')    // -200",
+      "status": "done",
+      "note": "ms('-200') returned -200",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R14",
+      "quote": "ms(60000)             // \"1m\"",
+      "status": "done",
+      "note": "ms(60000) returned \"1m\"",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/format.test.ts"
+      ]
+    },
+    {
+      "id": "R15",
+      "quote": "ms(2 * 60000)         // \"2m\"",
+      "status": "done",
+      "note": "ms(2 * 60000) returned \"2m\"",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/format.test.ts"
+      ]
+    },
+    {
+      "id": "R16",
+      "quote": "ms(-3 * 60000)        // \"-3m\"",
+      "status": "done",
+      "note": "ms(-3 * 60000) returned \"-3m\"",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/format.test.ts"
+      ]
+    },
+    {
+      "id": "R17",
+      "quote": "ms(ms('10 hours'))    // \"10h\"",
+      "status": "done",
+      "note": "ms(ms('10 hours')) returned \"10h\"",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/format.test.ts"
+      ]
+    },
+    {
+      "id": "R18",
+      "quote": "ms(60000, { long: true })             // \"1 minute\"",
+      "status": "done",
+      "note": "ms(60000, { long: true }) returned \"1 minute\"",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/format.test.ts"
+      ]
+    },
+    {
+      "id": "R19",
+      "quote": "ms(2 * 60000, { long: true })         // \"2 minutes\"",
+      "status": "done",
+      "note": "ms(2 * 60000, { long: true }) returned \"2 minutes\"",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/format.test.ts"
+      ]
+    },
+    {
+      "id": "R20",
+      "quote": "ms(-3 * 60000, { long: true })        // \"-3 minutes\"",
+      "status": "done",
+      "note": "ms(-3 * 60000, { long: true }) returned \"-3 minutes\"",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/format.test.ts"
+      ]
+    },
+    {
+      "id": "R21",
+      "quote": "ms(ms('10 hours'), { long: true })    // \"10 hours\"",
+      "status": "done",
+      "note": "ms(ms('10 hours'), { long: true }) returned \"10 hours\"",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/format.test.ts"
+      ]
+    },
+    {
+      "id": "R22",
+      "quote": "type Years = 'years' | 'year' | 'yrs' | 'yr' | 'y'",
+      "status": "done",
+      "note": "'2<unit>' gave 2×31557600000 for all of years/year/yrs/yr/y",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R23",
+      "quote": "type Months = 'months' | 'month' | 'mo'",
+      "status": "done",
+      "note": "'2<unit>' gave 2×(year/12) for months/month/mo",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R24",
+      "quote": "type Weeks = 'weeks' | 'week' | 'w'",
+      "status": "done",
+      "note": "'2<unit>' gave 1209600000 for weeks/week/w",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R25",
+      "quote": "type Days = 'days' | 'day' | 'd'",
+      "status": "done",
+      "note": "'2<unit>' gave 172800000 for days/day/d",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R26",
+      "quote": "type Hours = 'hours' | 'hour' | 'hrs' | 'hr' | 'h'",
+      "status": "done",
+      "note": "'2<unit>' gave 7200000 for hours/hour/hrs/hr/h",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R27",
+      "quote": "type Minutes = 'minutes' | 'minute' | 'mins' | 'min' | 'm'",
+      "status": "done",
+      "note": "'2<unit>' gave 120000 for minutes/minute/mins/min/m",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R28",
+      "quote": "type Seconds = 'seconds' | 'second' | 'secs' | 'sec' | 's'",
+      "status": "done",
+      "note": "'2<unit>' gave 2000 for seconds/second/secs/sec/s",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R29",
+      "quote": "type Milliseconds = 'milliseconds' | 'millisecond' | 'msecs' | 'msec' | 'ms'",
+      "status": "done",
+      "note": "'2<unit>' gave 2 for milliseconds/millisecond/msecs/msec/ms",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R30",
+      "quote": "These formats can be lowercase (`minutes`)",
+      "status": "done",
+      "note": "Every unit in lowercase parsed correctly",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R31",
+      "quote": "uppercase (`MINUTES`)",
+      "status": "done",
+      "note": "Every unit in uppercase parsed correctly",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R32",
+      "quote": "or capitalized (`Minutes`)",
+      "status": "done",
+      "note": "Every unit capitalized parsed correctly",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R33",
+      "quote": "There can be a space (`2 minutes`)",
+      "status": "done",
+      "note": "ms('2 minutes') returned 120000",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R34",
+      "quote": "or not (`2minutes`)",
+      "status": "done",
+      "note": "ms('2minutes') returned 120000",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R35",
+      "quote": "The casing and spacing is enforced at a type level if you use [`parseStrict`](#enhanced-type-safety).",
+      "status": "partial",
+      "note": "Casing is enforced (tsc TS2345 on parseStrict('2 mInutes')), but spacing is not: tsc accepts parseStrict('2  minutes') with two spaces, and at runtime it returns 120000",
+      "files": [
+        "src/index.ts",
+        "src/parse-strict.test.ts"
+      ]
+    },
+    {
+      "id": "R36",
+      "quote": "If no unit is passed (`2`), the unit will default to `Milliseconds`.",
+      "status": "done",
+      "note": "ms('2') returned 2",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R37",
+      "quote": "Fractional input values like `0.5m`, `-0.5m`, `.5m`, and `-.5m` are supported.",
+      "status": "done",
+      "note": "0.5m→30000, -0.5m→-30000, .5m→30000, -.5m→-30000",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R38",
+      "quote": "Works in both browsers",
+      "status": "done",
+      "note": "Built dist/index.js loaded as an ES module in headless Chromium and gave the expected values",
+      "files": [
+        "src/index.ts",
+        "tsdown.config.ts",
+        "package.json"
+      ]
+    },
+    {
+      "id": "R39",
+      "quote": "server runtimes like [Node.js](https://nodejs.org), [Deno](https://deno.com), or [Bun](https://bun.sh)",
+      "status": "partial",
+      "note": "Node.js tried (every example ran under Node v24.22.2); Deno and Bun were not installed, so not tried",
+      "files": [
+        "src/index.ts",
+        "tsdown.config.ts",
+        "package.json"
+      ]
+    },
+    {
+      "id": "R40",
+      "quote": "If a number is supplied to `ms`, a string with a unit is returned",
+      "status": "done",
+      "note": "typeof ms(5000) is 'string' and ms(5000) is \"5s\"",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/format.test.ts"
+      ]
+    },
+    {
+      "id": "R41",
+      "quote": "If a string that contains the number is supplied, it returns it as a number (e.g.: it returns `100` for `'100'`)",
+      "status": "done",
+      "note": "ms('100') returned the number 100",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R42",
+      "quote": "If you pass a string with a number and a valid unit, the number of equivalent milliseconds is returned",
+      "status": "done",
+      "note": "Every number+unit example returned the right milliseconds (e.g. ms('2 days') = 172800000)",
+      "files": [
+        "src/index.ts",
+        "src/index.test.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R43",
+      "quote": "As of `v3.0`, this package includes TypeScript definitions.",
+      "status": "done",
+      "note": "Build ships dist/index.d.ts, package.json 'types' points at it, and example files compiled against it",
+      "files": [
+        "src/index.ts",
+        "tsconfig.json",
+        "tsdown.config.ts",
+        "package.json"
+      ]
+    },
+    {
+      "id": "R44",
+      "quote": "For added safety, we're using [Template Literal Types](https://www.typescriptlang.org/docs/handbook/2/template-literal-types.html) (added in [TypeScript 4.1](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-4-1.html)).",
+      "status": "done",
+      "note": "dist/index.d.ts defines StringValue as template literal types; under TS 4.1.6 and 5.8.3 '1 h' compiles and 'any value' gives TS2345",
+      "files": [
+        "src/index.ts",
+        "tsdown.config.ts",
+        "package.json"
+      ]
+    },
+    {
+      "id": "R45",
+      "quote": "This ensures that you don't accidentally pass `ms` values that it can't process.",
+      "status": "done",
+      "note": "tsc gave TS2769 for ms('any value') and for ms(s) where s: string",
+      "files": [
+        "src/index.ts",
+        "tsconfig.json"
+      ]
+    },
+    {
+      "id": "R46",
+      "quote": "This won't require you to do anything special in most situations",
+      "status": "done",
+      "note": "Every README example passed tsc --strict in a fresh project that installed the packed tarball, with no annotations or casts",
+      "files": [
+        "src/index.ts",
+        "package.json"
+      ]
+    },
+    {
+      "id": "R47",
+      "quote": "but you can also import the `StringValue` type from `ms` if you need to use it.",
+      "status": "done",
+      "note": "import { ms, type StringValue } from 'ms' compiled, and example('1 h') was accepted",
+      "files": [
+        "src/index.ts"
+      ]
+    },
+    {
+      "id": "R48",
+      "quote": "This function will only accept a string compatible with `ms`.",
+      "status": "done",
+      "note": "example(value: StringValue) accepted '1 h', '2 days', '5 MINUTES'; rejected 'any value', '1 lightyear' and a plain string with TS2345",
+      "files": [
+        "src/index.ts"
+      ]
+    },
+    {
+      "id": "R49",
+      "quote": "Handle any errors from invalid values.",
+      "status": "partial",
+      "note": "'', 101-char string, undefined, null, {} and Infinity throw and are caught; but ms('any value') (the README's own example) returns NaN without throwing, and the snippet's `catch (error: Error)` fails tsc with TS1196",
+      "files": [
+        "src/index.ts"
+      ]
+    },
+    {
+      "id": "R50",
+      "quote": "You may also create a custom Template Literal Type.",
+      "status": "done",
+      "note": "example('5.2 days') with a custom `${number} ${'days'|'weeks'}` type compiled; tsc rejected '5 hours' with TS2345",
+      "files": [
+        "src/index.ts"
+      ]
+    },
+    {
+      "id": "R51",
+      "quote": "As of `v3.0`, you can import `parse` and `format` separately.",
+      "status": "done",
+      "note": "import { parse, format } from 'ms' works",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts",
+        "src/format.test.ts"
+      ]
+    },
+    {
+      "id": "R52",
+      "quote": "parse('1h'); // 3600000",
+      "status": "done",
+      "note": "parse('1h') returned 3600000",
+      "files": [
+        "src/index.ts",
+        "src/parse.test.ts"
+      ]
+    },
+    {
+      "id": "R53",
+      "quote": "format(2000); // \"2s\"",
+      "status": "done",
+      "note": "format(2000) returned \"2s\"",
+      "files": [
+        "src/index.ts",
+        "src/format.test.ts"
+      ]
+    },
+    {
+      "id": "R54",
+      "quote": "If you want strict type checking for the input value, you can use `parseStrict`.",
+      "status": "done",
+      "note": "parseStrict('1h') returned 3600000; parseStrict(s: string) and parseStrict('1 hour later') gave TS2345 under tsc --strict",
+      "files": [
+        "src/index.ts",
+        "src/parse-strict.test.ts"
+      ]
+    },
+    {
+      "id": "R55",
+      "quote": "parseStrict('1h'); // 3600000",
+      "status": "done",
+      "note": "parseStrict('1h') returned 3600000",
+      "files": [
+        "src/index.ts",
+        "src/parse-strict.test.ts"
+      ]
+    },
+    {
+      "id": "R56",
+      "quote": "return parseStrict(str); // tsc error",
+      "status": "done",
+      "note": "parseStrict(s) with s: string gives tsc error TS2345",
+      "files": [
+        "src/index.ts",
+        "src/parse-strict.test.ts"
+      ]
+    },
+    {
+      "id": "R57",
+      "quote": "`ms` is compatible with the [Edge Runtime](https://edge-runtime.vercel.app/).",
+      "status": "done",
+      "note": "Bundle ran in @edge-runtime/vm EdgeVM (no process global); README handler returned \"Alive since 2h\"; pnpm test:edge passed 167/167",
+      "files": [
+        "src/index.ts",
+        "package.json",
+        "jest.config.ts"
+      ]
+    },
+    {
+      "id": "R58",
+      "quote": "It can be used inside environments like [Vercel Edge Functions](https://vercel.com/edge) as follows:",
+      "status": "partial",
+      "note": "Not deployed to Vercel and not run in a Next.js app; only the Edge Runtime VM was tried",
+      "files": [
+        "src/index.ts",
+        "package.json"
+      ]
+    }
+  ],
+  "badge": {
+    "label": "briefproof",
+    "message": "54/58 verified, 4 partly",
+    "color": "yellow",
+    "url": "https://img.shields.io/badge/briefproof-54%2F58%20verified%2C%204%20partly-yellow",
+    "markdown": "![Briefproof: 54/58 verified, 4 partly](https://img.shields.io/badge/briefproof-54%2F58%20verified%2C%204%20partly-yellow)"
+  }
+}

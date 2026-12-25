@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: check-leaves-proof
+description: A check on a small project with a command line and a page, where one line is missing and a vague line hides a real hole. It must leave evidence, replay commands and a verdict that is not ok.
+context:
+  scaffold_script: fixture.sh

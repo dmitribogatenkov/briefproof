@@ -26,6 +26,26 @@ this one was a change to). If there is no finished run, say so and stop. If
 one line and stop, unless the user asked in words for a full re-check; then every
 live requirement is on the list.
 
+## Replay first
+
+If `.briefproof/replay.mjs` exists and `node` is installed, run `node
+.briefproof/replay.mjs --json` before anything that costs tokens. It runs, in a
+temp copy and with no model, the commands the last checker left for the lines
+it verified. Go through the stale requirements:
+
+- **Its command passed:** it is shown again. After `state {action: "recheck"}`,
+  record `set_requirement {id, status: "done", note: "replay passed: <its
+  command>"}` and leave it off the checker's list.
+- **Its command failed, it has no command, or it is a base requirement:** it
+  goes to the checker as below.
+
+If every stale requirement was shown again, no checker runs: record them,
+`snapshot`, and say in the report that the re-check was done by replay alone,
+with the commands, and that `/briefproof:recheck` with the words "with a
+checker" sends one anyway. If the user asked for a checker in words, skip this
+section. A failed replay step is a reason to send the checker, never a verdict:
+do not mark anything `broken` on a replay.
+
 `state {action: "recheck"}`. From here the ledger routes your requests and the
 checker's to the Acceptance model and counts them there; the pane shows the
 re-check in progress. (The pane's button has usually done this already; calling
@@ -33,10 +53,13 @@ it again is harmless.)
 
 ## Check
 
-Clone the project to a temp dir (`git clone`, or copy without `node_modules`,
-`.venv`, `.git`). Spawn a fresh subagent with `prompts/recheck.md`, giving it
-*only* `{run}/1-brief/brief.md`, the clone, and the quotes of the stale
-requirements. For a change run, the brief already carries the `## Change
+Copy the project to a temp dir: `git clone` only if it is a repo with no
+uncommitted changes (a clone holds the last commit, not the files as they are
+now); otherwise copy the folder without `node_modules`, `.venv`, `.git` and
+`.briefproof`. Spawn a fresh subagent with `prompts/recheck.md`, giving it
+*only* `{run}/1-brief/brief.md`, the clone, the path of an empty temp folder for
+evidence, and the quotes of the stale requirements the replay did not show
+again. For a change run, the brief already carries the `## Change
 request` section; for a base requirement, take its quote from
 `{run}/1-brief/base-requirements.md`.
 
@@ -60,6 +83,26 @@ Per requirement the checker reported on:
   then `set_requirement` on the new id with `status: "broken"`, the files and the
   note `base R02 broke: <evidence>`. It is now this run's problem to show.
 
+For each requirement the checker reported on, also pass what it saved and the
+command it gave, as in a check: move the files under `EVIDENCE:` into
+`{run}/7-acceptance/evidence/` named after the requirement (screenshots as
+base64 text: `base64 < R03-2.png | tr -d '\n' > R03-2.png.b64`), pass them as
+`evidence` (continue the numbering: never overwrite a file from an earlier
+check), and pass a `✓` line's `REPLAY:` command as `replay: {run, expect,
+exit}`, unchanged. Never write a command yourself. Two cases need care:
+
+- **Its old command failed in the replay, the checker says `✓`, and gives no
+  new command:** the old command is dead. Record `done` with `replay: {}`, or
+  every later replay fails on a line that holds.
+- **A line the run logged as "Nothing to measure"** (the log names them, and
+  `show` lists the ones marked "to look at") keeps the check's rule: it stays
+  `partial`, never `done` or `broken`. If the checker gave it `✗`, record
+  `partial` with its finding as `concern`. If the checker found no problem,
+  record `partial` with the new note; the concern then goes.
+
+If the checker's `SETUP:` differs from before, pass it once with `state
+{action: "replay_setup", setup: [...]}`.
+
 Then `state {action: "snapshot"}`. The ledger hashes the evidence files as they
 are now, this run's and its base's; the pane's warning clears and the report
 page is rewritten.
@@ -75,5 +118,7 @@ the recheck reply.
 
 - You fixed something. A re-check only looks.
 - You marked a requirement `done` that the checker did not see work.
+- You marked a requirement `broken` because a replay step failed. Only a
+  checker says that.
 - You skipped `snapshot`: the warning stays, the Acceptance model stays in force,
   and the next session repeats the work.

@@ -8,6 +8,25 @@ export type Requirement = {
   files?: string[]
   /** The checker's evidence in one line (command and what it saw). */
   note?: string
+  /** What the checker saved while trying it, relative to the run folder: terminal output (.txt) or a screenshot as base64 text (.png.b64, .jpg.b64), under 7-acceptance/evidence/. The report page shows them inline. */
+  evidence?: string[]
+  /** A real problem a checker reported on a line that cannot be called not met: the brief gave nothing to measure there, or two checkers disagree (status partial). It makes the verdict not ok. */
+  concern?: string
+  /** A verified line as a command anyone can run again without a model. */
+  replay?: ReplayStep
+}
+/** One command from the project root, the exit code it should give (0 unless set) and text its output should contain. */
+export type ReplayStep = { run: string; expect?: string[]; exit?: number }
+/** .briefproof/replay.json: what .briefproof/replay.mjs runs. */
+export type ReplayFile = {
+  briefproof: 1
+  project: string
+  checkedAt: string
+  /** Run once, in order, before the steps (install, build). */
+  setup: string[]
+  steps: ({ id: string; quote: string } & ReplayStep)[]
+  /** Verified lines with no command to run again (seen in a browser, or needing a person). */
+  notReplayable: { id: string; quote: string }[]
 }
 export type Ticket = { id: string; title: string; reqs: string[]; review: boolean; status: string; changedAt?: number }
 export type LogLine = { t: number; msg: string }
@@ -51,6 +70,25 @@ export type RunState = {
   proof?: Proof
   /** A re-check is under way on this finished run: requests run on the Acceptance model until snapshot clears it. */
   rechecking?: boolean
+  /** Commands the replay runs once before its steps, as the checker gave them. */
+  replaySetup?: string[]
+}
+/** 8-report/verdict.json and .briefproof/verdict.json: the finished run for a script or a CI job. `ok` is false while any requirement is broken or still open, or carries a concern, and when no requirement was verified. */
+export type RunVerdict = {
+  /** The shape's version. */
+  briefproof: 1
+  project: string
+  kind: string
+  run?: string
+  /** When the evidence was last checked. */
+  checkedAt: string
+  ok: boolean
+  counts: { requirements: number; verified: number; partly: number; failed: number; open: number; deferred: number; dropped: number; concerns: number; replayable: number }
+  requirements: { id: string; quote: string; status: string; note?: string; files?: string[]; concern?: string; evidence?: string[]; replay?: ReplayStep }[]
+  /** A static shields.io badge for a README; it says what held at checkedAt and does not update itself. */
+  badge: { label: string; message: string; color: string; url: string; markdown: string }
+  /** What the run used, when any request was counted: tokens of every kind (cache reads included) and requests, a later re-check included; minutes are the run's own, by the clock, without re-checks. */
+  cost?: { tokens: number; requests: number; minutes: number }
 }
 /** A requirement row the user opened in the pane, and what they chose for it. */
 export type ReqAction = { id: string; kind: 'defer' | 'drop' | null }

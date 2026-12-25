@@ -89,8 +89,10 @@ a reason). Lines they set aside are `deferred` or `dropped` with their words.
 
 ### 4 · Acceptance: a stranger verifies each line in the code
 
-Clone the project to a temp dir (`git clone` if it is a repo, else copy without
-`node_modules`, `.venv`, `.git`). Spawn a fresh subagent with
+Copy the project to a temp dir: `git clone` only if it is a repo with no
+uncommitted changes (a clone holds the last commit, not the files as they are
+now); otherwise copy the folder without `node_modules`, `.venv`, `.git` and
+`.briefproof`. Spawn a fresh subagent with
 `prompts/acceptance.md`, giving it *only* `{run}/1-brief/brief.md` and the clone
 path. It installs and runs what it can, checks each bullet for real, and for each
 one names the files where that behaviour lives.
@@ -109,6 +111,28 @@ The files you record are what Briefproof watches from now on: when one changes,
 the pane says which requirements may be stale and offers a re-check. Record 1 to
 5 files per requirement, relative to the project root, never `node_modules` or
 build output. `gate G4 pass` when every live requirement is `done`, `partial` or `broken`.
+
+**What the checker saved, and the commands that show it again.** Make an empty
+temp folder for evidence, outside the clone, and give the checker its path with
+the rest. From its reply:
+- For each line under `EVIDENCE:`, move the files into
+  `{run}/7-acceptance/evidence/`, named after the requirement (`R03-1.txt`,
+  `R03-2.png`). Turn each screenshot into base64 text and delete the picture
+  (`base64 < R03-2.png | tr -d '\n' > R03-2.png.b64`; skip one over 500 KB).
+  Pass the names with the verdict: `evidence: ["7-acceptance/evidence/R03-1.txt"]`.
+  Never edit these files or make your own.
+- For each `✓` line under `REPLAY:`, pass its command with the verdict:
+  `replay: {run: "<its RUN>", expect: ["<its EXPECT>"], exit: <its EXIT, if any>}`.
+  Only for `done`, only the checker's own command, unchanged. Then once:
+  `state {action: "replay_setup", setup: [<its SETUP commands>]}`.
+- After `stage done`, if `.briefproof/replay.mjs` exists and `node` is
+  installed, run `node .briefproof/replay.mjs` once. A step that fails there
+  was a bad command, not a bad project: take it away with `set_requirement
+  {id, status: "done", replay: {}}`, and do not repair it. If the setup
+  fails, take every command away the same way. Say in the report how many
+  lines `node .briefproof/replay.mjs` shows again without a model.
+  If that file was not written, no line has a command: say that and do not
+  name the file as something to run.
 
 ### 5 · Done
 

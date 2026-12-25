@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: check-finds-not-met
+description: A check on a small existing project where one line of the brief is plainly not there.
+context:
+  scaffold_script: fixture.sh

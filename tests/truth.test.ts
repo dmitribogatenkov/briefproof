@@ -235,7 +235,7 @@ test('with no history the estimate says so', async ($, on) => {
   await call({ action: 'add_requirements', quotes: ['enter the bill'] })
   await call({ action: 'stage', stage: 'plan' })
   await call({ action: 'add_tickets', tickets: [{ title: 'A', reqs: ['R01'] }, { title: 'B', reqs: ['R01'] }, { title: 'C', reqs: ['R01'] }] })
-  expect((await call({ action: 'show' })).result).toMatch(/estimate: about 270k tokens and 18m for 3 tickets \(a rough default; it learns from your runs\)/)
+  expect((await call({ action: 'show' })).result).toMatch(/estimate: about 3\.70M tokens and 18m for 3 tickets \(a rough default; it learns from your runs\)/)
 })
 
 test('token usage survives a new session and does not leak into the next run', async ($, on) => {

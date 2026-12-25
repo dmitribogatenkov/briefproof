@@ -25,3 +25,5 @@ jobs:
         run: claude plugin validate --strict .
       - name: Run the mod's tests
         run: claude plugin test .
+      - name: Run the replay runner for real
+        run: node scripts/test-replay-runner.mjs

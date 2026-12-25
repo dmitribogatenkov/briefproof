@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { PluginOptions } from 'claude-code'
-import type { Drift, Proof, Question, ReqAction, Requirement, RunStat, RunState, StageCost, Stats, Ticket } from '../types'
+import type { Drift, Proof, Question, ReqAction, ReplayFile, ReplayStep, Requirement, RunStat, RunState, StageCost, Stats, Ticket, RunVerdict } from '../types'
 
 // One mod, so users need nothing but Claude Code:
 //  1. the `state` tool: the only writer of .briefproof/state.json, with gates it enforces
@@ -18,6 +18,17 @@ const requirementsFile = (dir: string) => `${dir}/2-manifest/requirements.md`
 const answersFile = (dir: string) => `${dir}/3-briefing/answers.md`
 const reportMd = (dir: string) => `${dir}/8-report/report.md`
 const reportHtml = (dir: string) => `${dir}/8-report/report.html`
+const verdictFile = (dir: string) => `${dir}/8-report/verdict.json`
+/** The latest finished run's verdict, at a path a script can find without knowing the run folder. */
+const VERDICT = `${ROOT}/verdict.json`
+const commentFile = (dir: string) => `${dir}/8-report/comment.md`
+const sarifFile = (dir: string) => `${dir}/8-report/briefproof.sarif`
+const REPLAY = `${ROOT}/replay.json`
+const REPLAY_RUNNER = `${ROOT}/replay.mjs`
+const EVIDENCE_DIR = '7-acceptance/evidence/'
+const EVIDENCE_EXT = /\.(txt|png\.b64|jpe?g\.b64)$/
+/** A screenshot as base64 text past this size is linked, not put into the page. */
+const EVIDENCE_MAX = 700_000
 const POLL_MS = 2000
 const TICK_MS = 220
 const NBSP = '\u00A0'
@@ -56,7 +67,7 @@ const unmet = (s: { kind?: string }): string => (s.kind === 'check' ? 'not met' 
 const unmetCount = (s: { kind?: string }, n: number): string => (s.kind === 'check' ? `${n} not met` : `${n} no longer hold${n === 1 ? 's' : ''}`)
 const ACTIONS = [
   'init', 'stage', 'mode', 'add_requirements', 'set_requirement', 'add_tickets',
-  'set_ticket', 'gate', 'log', 'check', 'show', 'budget', 'recheck', 'snapshot',
+  'set_ticket', 'gate', 'log', 'check', 'show', 'budget', 'recheck', 'snapshot', 'replay_setup',
 ]
 
 const DESCRIPTION = [
@@ -64,13 +75,14 @@ const DESCRIPTION = [
   '(never edit that file by hand). Drives the live progress pane the user watches.',
   'Actions: init {project, mode?} · init {kind: "change", request, mode?} on a finished run · init {kind: "adopt", project, mode?} for an existing project · init {kind: "check", project, mode?} to hold an existing project against a brief ·',
   'stage {stage} · mode {mode} · add_requirements {quotes: verbatim strings} → R01… ·',
-  'set_requirement {id, status, reason?, files?, note?} (files: the project files where it lives, from the acceptance check; note: the evidence in one line) ·',
+  'set_requirement {id, status, reason?, files?, note?, evidence?, replay?, concern?} (files: the project files where it lives, from the acceptance check; note: the evidence in one line; evidence: saved output or screenshots under 7-acceptance/evidence/; replay: {run, expect?, exit?}, the command that shows a done line again; concern: a real problem reported on a partial line that cannot be called not met) ·',
   'add_tickets {tickets: [{title, reqs, review?}]} → T01… · set_ticket {id, status} ·',
   'gate {gate: G1-G4, result: pass|fail|pending, note?} · log {message} ·',
   'check (gate problems) · show (plain-text summary with the estimate and any drift, use it to resume) ·',
   'budget {limit: tokens} (a budget for this run, set when the user picks one after the estimate) ·',
   'recheck (a finished run: marks a re-check in progress; requests run on the Acceptance model) ·',
-  'snapshot (after a re-check: records the evidence files as they are now, so the drift warning clears).',
+  'snapshot (after a re-check: records the evidence files as they are now, so the drift warning clears) ·',
+  'replay_setup {setup: commands} (what the replay runs once before its steps: install, build).',
 ].join(' ')
 
 const INPUT_SCHEMA = {
@@ -103,6 +115,18 @@ const INPUT_SCHEMA = {
     result: { type: 'string', enum: GATE_RESULTS },
     note: { type: 'string', description: 'gate: a remark for the log; set_requirement: the evidence in one line (command and what it showed)' },
     message: { type: 'string' },
+    evidence: { type: 'array', items: { type: 'string' }, description: 'set_requirement: what the checker saved while trying this line, relative to the run folder, under 7-acceptance/evidence/: terminal output as .txt, a screenshot as base64 text (.png.b64 or .jpg.b64). Replaces the earlier list' },
+    replay: {
+      type: 'object',
+      description: 'set_requirement with status done: one command, run from the project root after the setup commands, that shows this line holding again without a model. {} removes it',
+      properties: {
+        run: { type: 'string' },
+        expect: { type: 'array', items: { type: 'string' }, description: 'text the output must contain' },
+        exit: { type: 'number', description: 'the exit code it should give; 0 if left out' },
+      },
+    },
+    concern: { type: 'string', description: 'set_requirement with status partial: a real problem a checker reported on a line that cannot be called not met (the brief gave nothing to measure there, or two checkers disagree). The verdict is not ok while a requirement carries one' },
+    setup: { type: 'array', items: { type: 'string' }, description: 'replay_setup: commands run once, in order, from the project root before the replay steps' },
     limit: { type: 'number', description: 'budget: tokens this run may use before new tickets stop; 0 removes it' },
   },
   required: ['action'],
@@ -120,6 +144,18 @@ const refuse = (msg: string): never => { throw new Refusal(msg) }
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
 const pad = (n: number) => String(n).padStart(2, '0')
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.map(str).filter((x): x is string => !!x) : [])
+
+/** A replay step as the ledger keeps it, or nothing when the input has no command. */
+function replayStep(v: unknown): ReplayStep | undefined {
+  if (!v || typeof v !== 'object') return undefined
+  const x = v as Record<string, unknown>
+  const run = str(x.run)
+  if (!run) return undefined
+  const expect = strings(x.expect)
+  const code = typeof x.exit === 'string' && /^\d+$/.test(x.exit.trim()) ? Number(x.exit) : x.exit
+  const exit = typeof code === 'number' && Number.isInteger(code) ? code : undefined
+  return { run, ...(expect.length ? { expect } : {}), ...(exit !== undefined && exit !== 0 ? { exit } : {}) }
+}
 
 function addLog(s: RunState, msg: string) {
   s.log = [...s.log, { t: Date.now(), msg }].slice(-200)
@@ -186,6 +222,8 @@ export function summary(s: RunState, st: Stats | null = null, d: Drift | null = 
     if (broken.length) lines.push(`${unmet(s)}: ${broken.map(r => r.id).join(', ')}. Offer /briefproof:change to fix it.`)
     const partial = s.requirements.filter(r => r.status === 'partial')
     if (partial.length) lines.push(`partly verified: ${partial.map(r => `${r.id} (${r.note})`).join('; ')}. Say so in the report; never call these done.`)
+    const concerns = partial.filter(r => r.concern)
+    if (concerns.length) lines.push(`to look at: ${concerns.map(r => `${r.id} (${r.concern})`).join('; ')}. A checker reported a real problem on these; the verdict is not ok until they are dealt with.`)
     if (d && d.changed.length) lines.push(`drift: ${d.changed.length} evidence file${d.changed.length > 1 ? 's' : ''} changed since the last check (${d.changed.slice(0, 6).join(', ')}${d.changed.length > 6 ? ', …' : ''}); ${d.reqs.join(', ')} may be stale. /briefproof:recheck verifies them again.`)
     else if (s.proof) lines.push(`proof: ${Object.keys(s.proof.files).length} evidence files unchanged since ${new Date(s.proof.at).toISOString().slice(0, 16).replace('T', ' ')}`)
   }
@@ -336,6 +374,15 @@ export function apply(prev: RunState | null, e: Record<string, unknown>, live: L
       }
       const note = str(e.note)
       if (status === 'partial' && !note && !r.note) refuse('partial needs note: the checker\'s own words for the part it did not see or could not try')
+      const evidence = strings(e.evidence).map(f => f.replaceAll('\\', '/'))
+      for (const f of evidence) {
+        if (!f.startsWith(EVIDENCE_DIR) || f.split('/').includes('..')) refuse(`evidence lives under ${EVIDENCE_DIR} in the run folder (got ${f})`)
+        if (!EVIDENCE_EXT.test(f)) refuse(`${f}: evidence is terminal output as .txt or a screenshot as base64 text (.png.b64, .jpg.b64)`)
+      }
+      const concern = str(e.concern)
+      if (concern && status !== 'partial') refuse('concern goes with status partial: a line that cannot be called not met, on which a checker still reported a real problem')
+      const step = replayStep(e.replay)
+      if (step && status !== 'done') refuse('replay goes with status done: only a line the checker saw holding can be shown holding again')
       const was = r.status
       r.status = status
       if (reason) r.reason = reason
@@ -343,6 +390,14 @@ export function apply(prev: RunState | null, e: Record<string, unknown>, live: L
       else if ((was === 'deferred' || was === 'dropped') && status !== 'deferred' && status !== 'dropped') delete r.reason
       if (files.length) r.files = [...new Set(files)]
       if (note) r.note = note
+      if (e.evidence !== undefined) { if (evidence.length) r.evidence = [...new Set(evidence)]; else delete r.evidence }
+      // A concern belongs to the verdict it came with: a new verdict does not keep it unless it brings its own.
+      if (concern) { if (r.concern !== concern) addLog(s, `${r.id} to look at: ${concern}`); r.concern = concern }
+      // A call that brings no new verdict (same status, no note) only adds evidence or files; the concern stays.
+      else if (status !== was || note) delete r.concern
+      if (step) r.replay = step
+      // {} takes the command away: it did not show the line when it was run again.
+      else if (status !== 'done' || (e.replay && typeof e.replay === 'object')) delete r.replay
       if (status === 'deferred' || status === 'dropped') addLog(s, `${r.id} ${status}`)
       if (status === 'broken' && was !== 'broken') addLog(s, `${r.id} ${unmet(s)}${note ? `: ${note}` : ''}`)
       if (status === 'done' && was === 'broken') addLog(s, `${r.id} holds again`)
@@ -435,6 +490,13 @@ export function apply(prev: RunState | null, e: Record<string, unknown>, live: L
       reply = 'ok' // the write path fills in the counts once it has hashed the files
       break
     }
+    case 'replay_setup': {
+      const setup = strings(e.setup)
+      if (setup.length) s.replaySetup = setup
+      else delete s.replaySetup
+      reply = setup.length ? `The replay runs ${setup.length} setup command${setup.length > 1 ? 's' : ''} before its steps.` : 'The replay has no setup commands.'
+      break
+    }
   }
   if (s.paused) {
     reply += '\n(The user paused the run: finish the ticket in progress, then stop and wait for them to resume.)'
@@ -517,7 +579,8 @@ export function statOf(s: RunState): RunStat {
 export function estimate(tickets: number, st: Stats | null): { tokens: number; minutes: number; basis: string } {
   const runs = (st?.runs ?? []).filter(r => r.kind === 'build' && r.tickets > 0 && Object.keys(r.tokens).length > 0).slice(-10)
   if (runs.length === 0) {
-    return { tokens: 90_000 + 60_000 * tickets, minutes: 6 + 4 * tickets, basis: 'a rough default; it learns from your runs' }
+    // From one measured build (3 planned tickets, 1 fix: 3.98M tokens of every kind, 13 minutes). Most of it is cached input, which the ledger counts too.
+    return { tokens: 1_900_000 + 600_000 * tickets, minutes: 6 + 4 * tickets, basis: 'a rough default; it learns from your runs' }
   }
   const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
   const perTicketTok = avg(runs.map(r => (r.tokens.build ?? 0) / r.tickets))
@@ -663,6 +726,8 @@ function statusLine(s: RunState, d: Drift | null = null): string {
     if (s.rechecking) return `${base} · re-checking`
     const broken = s.requirements.filter(r => r.status === 'broken').length
     if (broken) return `${base} · ${unmetCount(s, broken)}`
+    const concerns = s.requirements.filter(r => r.status === 'partial' && r.concern).length
+    if (concerns) return `${base} · ${concerns} to look at`
     const partial = s.requirements.filter(r => r.status === 'partial').length
     if (partial && !d?.reqs.length) return `${base} · ${partial} partly verified`
     if (d?.reqs.length) return `${base} · ${d.reqs.length} may be stale`
@@ -851,11 +916,37 @@ async function mutate($: EngineInterface, fn: (prev: RunState | null, extra?: Re
       if (finishing || closing) {
         try { await recordStat($, out.next) } catch { /* stats are a convenience */ }
       }
-      if (finishing || closing || (out.next.stage === 'done' && (snapshotting || input?.action === 'set_requirement' || input?.action === 'add_requirements'))) {
+      if (finishing || closing || (out.next.stage === 'done' && (snapshotting || input?.action === 'set_requirement' || input?.action === 'add_requirements' || input?.action === 'replay_setup'))) {
         try {
           const md = (await $.fs.exists(reportMd(dir))) ? await $.fs.read(reportMd(dir)) : ''
-          await $.fs.write(reportHtml(dir), reportPage(out.next, md))
+          const assets: Record<string, string> = {}
+          for (const f of new Set(out.next.requirements.flatMap(r => r.evidence ?? []))) {
+            try {
+              if (!(await $.fs.exists(`${dir}/${f}`))) continue
+              const body = await $.fs.read(`${dir}/${f}`)
+              if (f.endsWith('.txt') || body.length <= EVIDENCE_MAX) assets[f] = body
+            } catch { /* a missing piece of evidence is shown by name */ }
+          }
+          await $.fs.write(reportHtml(dir), reportPage(out.next, md, assets))
         } catch { /* the report page is a convenience */ }
+        try {
+          const verdict = `${JSON.stringify(runVerdict(out.next), null, 2)}\n`
+          await $.fs.write(verdictFile(dir), verdict)
+          await $.fs.write(VERDICT, verdict)
+          await $.fs.write(commentFile(dir), commentMd(out.next))
+          await $.fs.write(sarifFile(dir), sarif(out.next))
+          const replay = replayFile(out.next, await baseChain($, out.next))
+          if (replay) {
+            await $.fs.write(REPLAY, `${JSON.stringify(replay, null, 2)}\n`)
+            await $.fs.write(REPLAY_RUNNER, REPLAY_RUNNER_SOURCE)
+          } else if ((await $.fs.exists(REPLAY)) || (await $.fs.exists(REPLAY_RUNNER))) {
+            // The commands of an earlier run say nothing about this one: leave a plan with no steps, not a stale one.
+            // The runner is rewritten too: in a cloned repository it may be somebody else's script.
+            const none: ReplayFile = { briefproof: 1, project: out.next.project, checkedAt: new Date(out.next.proof?.at ?? out.next.updatedAt).toISOString(), setup: [], steps: [], notReplayable: out.next.requirements.filter(r => r.status === 'done').map(r => ({ id: r.id, quote: r.quote })) }
+            await $.fs.write(REPLAY, `${JSON.stringify(none, null, 2)}\n`)
+            await $.fs.write(REPLAY_RUNNER, REPLAY_RUNNER_SOURCE)
+          }
+        } catch { /* so are the verdict file and what is made from it */ }
       }
       lastStamp = out.next.updatedAt
       await publish($, out.next)
@@ -1347,8 +1438,185 @@ export function mdToHtml(md: string): string {
   return out.join('\n')
 }
 
+/** The finished run as a script reads it: counts, one row per requirement, and a badge line for a README. */
+export function runVerdict(s: RunState): RunVerdict {
+  const count = (st: string) => s.requirements.filter(r => r.status === st).length
+  const live = s.requirements.filter(r => r.status !== 'dropped' && r.status !== 'deferred')
+  const verified = count('done')
+  const partly = count('partial')
+  const failed = count('broken')
+  const open = live.length - verified - partly - failed
+  const concerns = live.filter(r => r.status === 'partial' && r.concern).length
+  const replayable = live.filter(r => r.status === 'done' && r.replay).length
+  const message = [`${verified}/${live.length} verified`, ...(partly ? [`${partly} partly`] : []), ...(failed ? [`${failed} ${unmet(s) === 'not met' ? 'not met' : 'broken'}`] : []), ...(concerns ? [`${concerns} to look at`] : [])].join(', ')
+  // A run that verified nothing (none in scope, or every line only partly seen) has proved nothing: not ok, and grey.
+  const color = failed || open ? 'red' : concerns ? 'orange' : verified === 0 ? 'lightgrey' : partly ? 'yellow' : 'brightgreen'
+  // shields.io static badge: a dash and an underscore are doubled, the rest is percent-encoded.
+  const part = (t: string) => encodeURIComponent(t.replace(/-/g, '--').replace(/_/g, '__'))
+  const url = `https://img.shields.io/badge/${part('briefproof')}-${part(message)}-${color}`
+  return {
+    briefproof: 1,
+    project: s.project,
+    kind: s.kind ?? 'build',
+    ...(s.dir ? { run: s.dir } : {}),
+    checkedAt: new Date(s.proof?.at ?? s.updatedAt).toISOString(),
+    ok: verified > 0 && failed === 0 && open === 0 && concerns === 0,
+    counts: { requirements: live.length, verified, partly, failed, open, deferred: count('deferred'), dropped: count('dropped'), concerns, replayable },
+    requirements: s.requirements.map(r => ({ id: r.id, quote: r.quote, status: r.status, ...(r.note ? { note: r.note } : {}), ...(r.files?.length ? { files: r.files } : {}), ...(r.concern ? { concern: r.concern } : {}), ...(r.evidence?.length ? { evidence: r.evidence } : {}), ...(r.replay ? { replay: r.replay } : {}) })),
+    badge: { label: 'briefproof', message, color, url, markdown: `![Briefproof: ${message}](${url})` },
+    ...(costOf(s) ? { cost: costOf(s)! } : {}),
+  }
+}
+
+/** What the run used, when the mod counted any requests: tokens of every kind, and minutes by the clock. */
+function costOf(s: RunState): { tokens: number; requests: number; minutes: number } | null {
+  const all = Object.values(s.usage ?? {})
+  const requests = all.reduce((n, c) => n + c.requests, 0)
+  if (requests === 0) return null
+  const ended = s.timeline?.done?.endedAt ?? s.updatedAt
+  return { tokens: all.reduce((n, c) => n + tokensOf(c), 0), requests, minutes: Math.max(1, Math.round((ended - s.startedAt) / 60000)) }
+}
+
+/** The verdict as a pull request comment: what is not met first, what holds folded away. The first line lets an action find and update its own comment. */
+export function commentMd(s: RunState): string {
+  const v = runVerdict(s)
+  // A quote may hold angle brackets ("Hello, <name>!"); in a comment they would vanish as an unknown tag.
+  // They are also other people's words: a mention must not ping anyone, and a link or an image must not go live.
+  const cell = (x: string) => x.replace(/\s*\n\s*/g, ' ').replaceAll('\\', '\\\\').replaceAll('|', '\\|').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('@', '@\u200b').replaceAll('[', '\\[').replaceAll('](', ']\u200b(').replaceAll('://', ':\u200b//').replace(/\bwww\./gi, m => `${m.slice(0, 3)}\u200b.`)
+  const live = s.requirements.filter(r => r.status !== 'dropped' && r.status !== 'deferred')
+  const mark = (r: Requirement) => (r.status === 'done' ? '✓ holds' : r.status === 'broken' ? `✗ ${unmet(s)}` : r.status === 'partial' ? (r.concern ? '! to look at' : '~ partly verified') : '… open')
+  const rank = (r: Requirement) => (r.status === 'broken' ? 0 : r.concern ? 1 : r.status === 'partial' ? 2 : r.status === 'done' ? 4 : 3)
+  const shown = live.filter(r => r.status !== 'done').sort((a, b) => rank(a) - rank(b))
+  const held = live.filter(r => r.status === 'done')
+  const out = [
+    '<!-- briefproof -->',
+    `### ${v.ok ? '✓' : '✗'} Briefproof: ${v.badge.message}`,
+    '',
+    `${cell(s.project)} against its brief, each line tried in a clean copy by a checker that did not build it. Checked ${v.checkedAt.slice(0, 16).replace('T', ' ')} UTC.`,
+    '',
+  ]
+  if (shown.length) {
+    out.push('| | The brief says | What the checker saw |', '|---|---|---|')
+    for (const r of shown) out.push(`| ${mark(r)} | ${cell(r.quote)} | ${cell(r.concern ?? r.note ?? '')} |`)
+    out.push('')
+  }
+  // A comment may hold 65,536 characters; the lines that hold are the part that can go.
+  const room = 60_000 - out.join('\n').length
+  const list = held.map(r => `- **${cell(r.quote)}**${r.note ? `<br>${cell(r.note)}` : ''}`)
+  if (held.length && list.join('\n').length > room) out.push(`${held.length} line${held.length === 1 ? '' : 's'} hold${held.length === 1 ? 's' : ''}; the list is in the report page.`, '')
+  else if (held.length) {
+    out.push(`<details><summary>${held.length} line${held.length === 1 ? '' : 's'} hold${held.length === 1 ? 's' : ''}${v.counts.replayable ? `, ${v.counts.replayable} of them shown again by a command` : ''}</summary>`, '')
+    out.push(...list)
+    out.push('', '</details>', '')
+  }
+  if (v.cost) out.push(`<sub>${fmtTokens(v.cost.tokens)} tokens in ${v.cost.requests} requests, ${v.cost.minutes} min.</sub>`, '')
+  return `${out.join('\n').trimEnd()}\n`
+}
+
+/** What is not met, or needs a look, as SARIF 2.1.0, for tools that list findings by file. A line with no file points at the README. */
+export function sarif(s: RunState): string {
+  const rows = s.requirements.filter(r => r.status === 'broken' || (r.status === 'partial' && r.concern))
+  const results = rows.map(r => ({
+    ruleId: r.status === 'broken' ? 'briefproof/not-met' : 'briefproof/to-look-at',
+    level: r.status === 'broken' ? 'error' : 'warning',
+    message: { text: `${r.id} “${r.quote}”: ${r.concern ?? r.note ?? unmet(s)}` },
+    locations: (r.files?.length ? r.files : ['README.md']).map(f => ({ physicalLocation: { artifactLocation: { uri: encodeURI(f) }, region: { startLine: 1 } } })),
+  }))
+  return `${JSON.stringify({
+    $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
+    version: '2.1.0',
+    runs: [{
+      tool: { driver: { name: 'Briefproof', informationUri: 'https://github.com/dmitribogatenkov/briefproof', rules: [
+        { id: 'briefproof/not-met', shortDescription: { text: 'A line of the brief is not met' } },
+        { id: 'briefproof/to-look-at', shortDescription: { text: 'A problem a checker reported on a line of the brief that cannot be called not met' } },
+      ] } },
+      results,
+    }],
+  }, null, 2)}\n`
+}
+
+/** The verified lines that have a command, as the replay runner reads them; null when there is nothing to run. */
+export function replayFile(s: RunState, bases: RunState[] = []): ReplayFile | null {
+  // A change run stands on its base: what the base verified is still part of the project, unless this run restates the line.
+  const own = new Set(s.requirements.map(r => r.quote))
+  const seen = new Set<string>()
+  const inherited = bases.flatMap(b => b.requirements.filter(r => r.status === 'done' && !own.has(r.quote) && !seen.has(r.quote) && (seen.add(r.quote), true)).map(r => ({ ...r, id: `${r.id} (base)` })))
+  const done = [...inherited, ...s.requirements.filter(r => r.status === 'done')]
+  const steps = done.filter(r => r.replay).map(r => ({ id: r.id, quote: r.quote, ...r.replay! }))
+  if (steps.length === 0) return null
+  return {
+    briefproof: 1,
+    project: s.project,
+    checkedAt: new Date(s.proof?.at ?? s.updatedAt).toISOString(),
+    // Oldest base first, each one's commands in its own order; a command a later run repeats is run once, where it first stood.
+    setup: [...new Set([...[...bases].reverse().flatMap(b => b.replaySetup ?? []), ...(s.replaySetup ?? [])])],
+    steps,
+    notReplayable: done.filter(r => !r.replay).map(r => ({ id: r.id, quote: r.quote })),
+  }
+}
+
+/** .briefproof/replay.mjs: runs replay.json with Node and nothing else. Kept free of template strings so it can live in this file as text. */
+export const REPLAY_RUNNER_SOURCE = [
+  '#!/usr/bin/env node',
+  '// Written by Briefproof. Runs the commands a blind checker used to verify this project,',
+  '// with no model and no tokens:  node .briefproof/replay.mjs  [--here] [--json]',
+  '// By default it works in a temporary copy of the project; --here runs in the project itself.',
+  "import { spawnSync } from 'node:child_process'",
+  "import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'",
+  "import { tmpdir } from 'node:os'",
+  "import { basename, dirname, join, resolve } from 'node:path'",
+  "import { fileURLToPath } from 'node:url'",
+  '',
+  'const here = dirname(fileURLToPath(import.meta.url))',
+  'const root = resolve(here, "..")',
+  'const args = process.argv.slice(2)',
+  'const plan = JSON.parse(readFileSync(join(here, "replay.json"), "utf8"))',
+  'const SKIP = new Set(["node_modules", ".git", ".briefproof", ".venv", "__pycache__"])',
+  'let cwd = root',
+  'if (!args.includes("--here")) {',
+  '  cwd = mkdtempSync(join(tmpdir(), "briefproof-replay-"))',
+  '  cpSync(root, cwd, { recursive: true, filter: src => !SKIP.has(basename(src)) || src === root })',
+  '}',
+  'const sh = (cmd, timeout) => spawnSync(cmd, { cwd, shell: true, encoding: "utf8", timeout, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, CI: "1" } })',
+  'const say = line => { if (!args.includes("--json")) console.log(line) }',
+  'const results = []',
+  'let setupFailed = null',
+  'if (!(plan.steps || []).length) say("No verified line of the last run has a command to run again; only a check covers them.")',
+  'for (const cmd of (plan.steps || []).length ? plan.setup || [] : []) {',
+  '  const r = sh(cmd, 600000)',
+  '  if (r.status !== 0) { setupFailed = { cmd, exit: r.status, output: String(r.stdout || "") + String(r.stderr || "") }; break }',
+  '}',
+  'if (setupFailed) say("setup failed: " + setupFailed.cmd + " (exit " + setupFailed.exit + ")\\n" + setupFailed.output.slice(-2000))',
+  'for (const step of setupFailed ? [] : plan.steps) {',
+  '  const r = sh(step.run, 120000)',
+  '  const output = String(r.stdout || "") + String(r.stderr || "")',
+  '  const want = step.exit === undefined ? 0 : step.exit',
+  '  const missing = (step.expect || []).filter(x => !output.includes(x))',
+  '  const why = r.error ? String(r.error.message) : r.status !== want ? "exit " + r.status + ", expected " + want : missing.length ? "output lacks " + JSON.stringify(missing[0]) : ""',
+  '  results.push({ id: step.id, quote: step.quote, ok: !why, ...(why ? { why, output: output.slice(-2000) } : {}) })',
+  '  say((why ? "✗ " : "✓ ") + step.id + "  " + step.quote + (why ? "\\n    " + step.run + "\\n    " + why : ""))',
+  '}',
+  'if (cwd !== root) rmSync(cwd, { recursive: true, force: true })',
+  'const failed = results.filter(r => !r.ok).length',
+  'const summary = { briefproof: 1, project: plan.project, ranAt: new Date().toISOString(), ok: !setupFailed && failed === 0, steps: results.length, failed, notReplayable: (plan.notReplayable || []).length, ...(setupFailed ? { setupFailed } : {}), results }',
+  'try { writeFileSync(join(here, "replay-result.json"), JSON.stringify(summary, null, 2) + "\\n") } catch {}',
+  'if (args.includes("--json")) console.log(JSON.stringify(summary, null, 2))',
+  'else if (!setupFailed && (plan.steps || []).length) say("\\n" + (results.length - failed) + "/" + results.length + " lines hold again" + (summary.notReplayable ? "; " + summary.notReplayable + (summary.notReplayable === 1 ? " verified line has no command and needs" : " verified lines have no command and need") + " a check" : ""))',
+  'process.exit(summary.ok ? 0 : 1)',
+  '',
+].join('\n')
+
+/** One saved piece of evidence on the page: terminal output as text, a screenshot as a picture. */
+function evidenceHtml(path: string, body: string | undefined): string {
+  const name = esc(path.slice(EVIDENCE_DIR.length))
+  if (body === undefined) return `<div class="why"><code>${name}</code></div>`
+  if (path.endsWith('.txt')) return `<pre class="ev">${esc(body.length > 6000 ? `${body.slice(0, 6000)}\n…` : body)}</pre>`
+  const type = /\.png\.b64$/.test(path) ? 'image/png' : 'image/jpeg'
+  return `<img class="ev" alt="${name}" src="data:${type};base64,${body.replace(/[^A-Za-z0-9+/=]/g, '')}">`
+}
+
 /** The whole page: header, the agent's report, requirements, tickets, tokens and time per stage. */
-export function reportPage(s: RunState, reportMarkdown: string): string {
+export function reportPage(s: RunState, reportMarkdown: string, assets: Record<string, string> = {}): string {
   const live = s.requirements.filter(r => r.status !== 'dropped' && r.status !== 'deferred')
   const delivered = live.filter(r => r.status === 'done').length
   const usage = s.usage ?? {}
@@ -1359,7 +1627,8 @@ export function reportPage(s: RunState, reportMarkdown: string): string {
   const requests = Object.values(usage).reduce((n, c) => n + c.requests, 0)
   const started = new Date(s.startedAt)
   const ended = s.timeline?.done?.endedAt ?? s.updatedAt
-  const reqRows = s.requirements.map(r => `<tr><td class="id">${r.id}</td><td>${esc(r.quote)}${r.note ? `<div class="why">${esc(r.note)}</div>` : ''}${r.files?.length ? `<div class="why"><code>${r.files.map(esc).join('</code> <code>')}</code></div>` : ''}</td><td><span class="pill ${esc(r.status)}">${esc(r.status === 'broken' ? unmet(s) : r.status === 'partial' ? 'partly verified' : r.status)}</span>${r.reason ? `<div class="why">you: “${esc(r.reason)}”</div>` : ''}</td></tr>`).join('')
+  const verdict = runVerdict(s)
+  const reqRows = s.requirements.map(r => `<tr><td class="id">${r.id}</td><td>${esc(r.quote)}${r.concern ? `<div class="why concern">${esc(r.concern)}</div>` : ''}${r.note ? `<div class="why">${esc(r.note)}</div>` : ''}${r.files?.length ? `<div class="why"><code>${r.files.map(esc).join('</code> <code>')}</code></div>` : ''}${r.replay ? `<div class="why">again, without a model: <code>${esc(r.replay.run)}</code></div>` : ''}${r.evidence?.length ? `<details class="evidence"><summary>what the checker saw</summary>${r.evidence.map(f => evidenceHtml(f, assets[f])).join('')}</details>` : ''}</td><td><span class="pill ${esc(r.concern ? 'broken' : r.status)}">${esc(r.concern ? 'to look at' : r.status === 'broken' ? unmet(s) : r.status === 'partial' ? 'partly verified' : r.status)}</span>${r.reason ? `<div class="why">you: “${esc(r.reason)}”</div>` : ''}</td></tr>`).join('')
   const broken = s.requirements.filter(r => r.status === 'broken').length
   const partial = s.requirements.filter(r => r.status === 'partial').length
   const watched = evidenceFiles(s).length
@@ -1380,16 +1649,20 @@ export function reportPage(s: RunState, reportMarkdown: string): string {
   .tile { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px } .tile .n { font-size:26px; font-weight:600; letter-spacing:-.01em } .tile .l { color:var(--muted); font-size:13px }
   table { width:100%; border-collapse:collapse; font-size:15px } th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--line); vertical-align:top } th { color:var(--muted); font-weight:600; font-size:13px; letter-spacing:.04em; text-transform:uppercase }
   td.id { color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap } .why { color:var(--muted); font-size:13px; margin-top:4px }
-  .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px; border:1px solid var(--line); color:var(--muted) }
+  .pill { display:inline-block; white-space:nowrap; padding:2px 9px; border-radius:999px; font-size:12px; border:1px solid var(--line); color:var(--muted) }
   .pill.done, .pill.pass { color:var(--ok); border-color:var(--ok) } .pill.failed, .pill.fail, .pill.dropped, .pill.broken { color:var(--err); border-color:var(--err) } .pill.deferred, .pill.pending, .pill.review, .pill.partial { color:var(--warn); border-color:var(--warn) } .pill.running, .pill.in-spec { color:var(--claude); border-color:var(--claude) }
   .muted { color:var(--muted) } .report { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:8px 28px 20px; margin-top:12px }
   .report pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:12px 14px; overflow:auto; font-size:13.5px } code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:.92em }
   .chart { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; overflow-x:auto } .chart svg text { fill: var(--muted) }
+  .verdict { display:flex; align-items:center; gap:12px; border:1px solid var(--line); border-left:6px solid var(--ok); background:var(--card); border-radius:12px; padding:14px 18px; margin:0 0 20px; font-size:18px; font-weight:600 } .verdict.no { border-left-color:var(--err) } .verdict.part { border-left-color:var(--warn) } .verdict small { font-weight:400; color:var(--muted); font-size:14px }
+  .concern { color:var(--err) } details.evidence { margin-top:8px } details.evidence summary { cursor:pointer; color:var(--muted); font-size:13px }
+  pre.ev { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px 12px; overflow:auto; font-size:12.5px; max-height:320px; white-space:pre-wrap } img.ev { display:block; max-width:100%; border:1px solid var(--line); border-radius:8px; margin-top:8px }
   footer { color:var(--muted); font-size:13px; margin-top:56px; border-top:1px solid var(--line); padding-top:16px }
   @media print { body { background:#fff } .report, .tile, .chart { border-color:#ddd } }
 </style></head><body><main>
 <h1>${esc(s.project)}</h1>
 <div class="meta">${s.kind === 'change' ? `Change request: <b>“${esc(s.request ?? '')}”</b> · base run <code>${esc(s.base ?? '')}</code><br>` : s.kind === 'adopt' ? 'Adopted project: what it does today, each line verified in the code<br>' : s.kind === 'check' ? 'Check: the project as it is, held against the brief it was given<br>' : ''}Briefproof report · ${esc(s.mode)} mode · started ${started.toISOString().slice(0, 16).replace('T', ' ')} · took ${fmtMinutes(ended - s.startedAt)}</div>
+${s.stage === 'done' ? `<div class="verdict ${verdict.ok ? (verdict.counts.partly ? 'part' : '') : 'no'}">${esc(verdict.badge.message)}<small>${verdict.counts.replayable ? `${verdict.counts.replayable} line${verdict.counts.replayable === 1 ? '' : 's'} can be shown again with <code>node .briefproof/replay.mjs</code>` : 'tried in a clean copy by a checker that did not build it'}</small></div>` : ''}
 <div class="tiles">
   <div class="tile"><div class="n">${delivered}/${live.length}</div><div class="l">requirements ${verifies(s) ? 'verified' : 'delivered'}</div></div>
   ${verifies(s) ? `<div class="tile"><div class="n">${watched}</div><div class="l">files watched</div></div>` : `<div class="tile"><div class="n">${s.tickets.filter(t => t.status === 'done').length}/${s.tickets.length}</div><div class="l">tickets done</div></div>`}
@@ -1864,7 +2137,8 @@ export const register: Register = (on, options) => {
                 <Text bold color="warning">Partly verified</Text>
                 {partly.map(r => (
                   <Text wrap="wrap">
-                    <Text color="warning">~</Text>  {r.quote}
+                    <Text color={r.concern ? 'error' : 'warning'}>{r.concern ? '!' : '~'}</Text>  {r.quote}
+                    {r.concern ? <Text color="error">  to look at: {r.concern}</Text> : null}
                     <Text dimColor>  {r.id}{r.note ? ` · ${r.note}` : ''}</Text>
                   </Text>
                 ))}

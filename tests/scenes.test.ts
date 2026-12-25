@@ -96,7 +96,7 @@ test('each stage shows a different capybara with a caption of its own (desktop)'
   expect(await ui.find({ text: /2  Requirements  1 file/ })).toBeDefined() // written by the mod itself
   expect(files.get(`${rd}/2-manifest/requirements.md`)).toMatch(/\| R01 \| clients pick a service and a time \| done \|/)
   expect(await ui.find({ text: /5  Tickets  2 files/ })).toBeDefined()
-  expect(await ui.find({ text: /8  Report  2 files/ })).toBeDefined() // report.md plus the page the mod made
+  expect(await ui.find({ text: /8  Report  5 files/ })).toBeDefined() // report.md plus the page, the verdict file, the pull request comment and the SARIF file the mod made
   const html = files.get(`${rd}/8-report/report.html`) ?? ''
   expect(html).toMatch(/<title>Massage booking · Briefproof report<\/title>/)
   expect(html).toMatch(/Built and verified\./) // the agent's report.md, rendered

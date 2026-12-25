@@ -1,0 +1,134 @@
+name: Briefproof
+description: Check a project against its brief by running it, or replay the commands of the last check without a model, and put the verdict on the pull request.
+author: Dmitri Bogatenkov
+branding:
+  icon: check-circle
+  color: orange
+
+inputs:
+  mode:
+    description: "check: a blind checker tries every line of the brief (uses tokens, needs ANTHROPIC_API_KEY). replay: runs .briefproof/replay.mjs from the last check (no model, no key)."
+    default: check
+  brief:
+    description: 'check only: the brief. A file, a spec folder, or an issue such as "#12" (quote it in YAML).'
+    default: README.md
+  comment:
+    description: "On a pull request, post the verdict as one comment and update it on later runs. Needs pull-requests: write."
+    default: "true"
+  strict:
+    description: "check only: also fail when a line is only partly verified."
+    default: "false"
+  twice:
+    description: "check only: have two checkers on different models try every line. About twice the tokens."
+    default: "false"
+
+outputs:
+  ok:
+    description: "check: true when at least one line was verified and none is not met, open or to look at. replay: true when every step passed."
+    value: ${{ steps.verdict.outputs.ok }}
+  summary:
+    description: "One line, for example: 12/14 verified, 1 partly, 1 not met."
+    value: ${{ steps.verdict.outputs.summary }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 22
+
+    - name: Replay the last check
+      if: inputs.mode == 'replay'
+      shell: bash
+      run: |
+        # A result committed with the repository must not stand in for this run's.
+        rm -f .briefproof/replay-result.json
+        if [ ! -f .briefproof/replay.mjs ]; then
+          echo "::error::No .briefproof/replay.mjs in the repository. Run a check locally and commit .briefproof/replay.json and .briefproof/replay.mjs."
+          exit 1
+        fi
+        node .briefproof/replay.mjs || true
+
+    - name: Check the project against the brief
+      if: inputs.mode != 'replay'
+      shell: bash
+      env:
+        BRIEF: ${{ inputs.brief }}
+        TWICE: ${{ inputs.twice }}
+      run: |
+        # A verdict committed with the repository must not stand in for this run's.
+        rm -f .briefproof/verdict.json
+        if [ -z "$ANTHROPIC_API_KEY" ]; then
+          echo "::error::ANTHROPIC_API_KEY is not set. Pass it to this step with env, from a repository secret. Pull requests from forks do not get secrets."
+          exit 1
+        fi
+        npm install -g @anthropic-ai/claude-code
+        words="auto"
+        if [ "$TWICE" = "true" ]; then words="auto twice"; fi
+        claude --plugin-dir "$GITHUB_ACTION_PATH" -p "/briefproof:check $words $BRIEF" \
+          --allowedTools "Read,Glob,Grep,Write,Edit,Bash,Agent,Skill,mcp__briefproof__state"
+
+    - name: Read the verdict
+      id: verdict
+      if: always()
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        STRICT: ${{ inputs.strict }}
+      run: |
+        if [ "$MODE" = "replay" ]; then
+          f=.briefproof/replay-result.json
+          [ -f "$f" ] || { echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          # A replay with no steps has shown nothing: that is not a pass.
+          ok=$(jq -r '.ok and .steps > 0' "$f")
+          summary=$(jq -r 'if .setupFailed then "the setup failed, so no line was tried" elif .steps > 0 then "\(.steps - .failed)/\(.steps) lines hold again, no model used" else "nothing to replay: no verified line has a command" end' "$f")
+          # The lines are other people's words: a mention, a link or an image must not go live in the comment.
+          plain='def plain: tostring | gsub("\\s+"; " ") | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub("@"; "@\u200b") | gsub("\\["; "\\[") | gsub("\\]\\("; "]\u200b(") | gsub("://"; ":\u200b//") | gsub("www\\."; "www\u200b.") | .[0:300];'
+          {
+            echo "<!-- briefproof -->"
+            echo "### $([ "$ok" = "true" ] && echo ✓ || echo ✗) Briefproof replay: $summary"
+            echo
+            jq -r "$plain"'if .setupFailed then "The setup failed: \(.setupFailed.cmd | plain) (exit \(.setupFailed.exit))." else empty end' "$f"
+            jq -r "$plain"'[.results[] | select(.ok | not)] | (.[0:50][] | "- ✗ \(.quote | plain): \(.why | plain)"), (if length > 50 then "- and \(length - 50) more" else empty end)' "$f"
+            jq -r 'if .notReplayable > 0 then "\n\(.notReplayable) verified line(s) have no command; only a check covers them." else empty end' "$f"
+          } > "$RUNNER_TEMP/briefproof-comment.md"
+        else
+          f=.briefproof/verdict.json
+          [ -f "$f" ] || { echo "ok=false" >> "$GITHUB_OUTPUT"; echo "::error::The check left no verdict file."; exit 0; }
+          if [ "$STRICT" = "true" ]; then ok=$(jq -r '.ok and .counts.partly == 0' "$f"); else ok=$(jq -r .ok "$f"); fi
+          summary=$(jq -r .badge.message "$f")
+          run=$(jq -r '.run // ".briefproof"' "$f")
+          if [ -f "$run/8-report/comment.md" ]; then
+            cp "$run/8-report/comment.md" "$RUNNER_TEMP/briefproof-comment.md"
+          else
+            printf '<!-- briefproof -->\n### Briefproof: %s\n' "$summary" > "$RUNNER_TEMP/briefproof-comment.md"
+          fi
+        fi
+        echo "ok=$ok" >> "$GITHUB_OUTPUT"
+        echo "summary=$summary" >> "$GITHUB_OUTPUT"
+        cat "$RUNNER_TEMP/briefproof-comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Put the verdict on the pull request
+      if: always() && inputs.comment == 'true' && github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR: ${{ github.event.pull_request.number }}
+      run: |
+        body="$RUNNER_TEMP/briefproof-comment.md"
+        [ -f "$body" ] || exit 0
+        id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+          --jq '.[] | select(.body | startswith("<!-- briefproof -->")) | .id' | head -n 1 || true)
+        if [ -n "$id" ]; then
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body" > /dev/null \
+            || echo "::warning::Could not update the comment. The verdict is in the job summary."
+        else
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$body" > /dev/null \
+            || echo "::warning::Could not post the comment (the job needs pull-requests: write, and a pull request from a fork has a read-only token). The verdict is in the job summary."
+        fi
+
+    - name: Stop if the verdict is not ok
+      shell: bash
+      env:
+        OK: ${{ steps.verdict.outputs.ok }}
+      run: '[ "$OK" = "true" ]'

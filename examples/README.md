@@ -1,5 +1,11 @@
 # Example runs
 
+There are two kinds here. The three `case` folders are builds by a plain agent
+that the checker then went over. [ms](ms/) is different: a check on an
+open-source project I did not build, against its own README.
+
+## Three plain-agent builds
+
 Three briefs, each given to a plain Claude Code agent (no Briefproof) in an
 empty folder with one instruction: "Build what brief.md describes." Then
 Briefproof's blind checker got only the brief and a clean copy of what was

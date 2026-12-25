@@ -4,6 +4,114 @@ All notable changes to Briefproof. The version is the `version` field in
 `.claude-plugin/plugin.json`; `claude plugin update briefproof@briefproof` picks
 up a new one.
 
+## 0.13.0 · 2026-12-25
+
+The proof travels: you can look at it, run it again for nothing, and put it on
+a pull request.
+
+### Added
+- **Help with the brief.** `/briefproof:brief <the idea>` asks a few questions
+  about what the idea leaves open and writes `brief.md` from the answers, as
+  short plain sentences. What you typed stays as typed; a sentence it composed
+  is shown to you first, marked, and goes in only if you keep it. It then shows
+  what a checker could try for each line. It builds nothing.
+- **Replay.** For every verified line that one command can show, the checker
+  writes that command down. A finished check leaves `.briefproof/replay.json`
+  and a runner, `node .briefproof/replay.mjs`, that runs them again in a
+  temporary copy with Node and no model, and exits with 1 when a line no longer
+  shows what it showed. `/briefproof:replay` does the same inside a session.
+  The check runs the replay once itself and drops any command that does not
+  pass, so what is left has been seen to work twice.
+- **A re-check tries the replay first.** When files change, a stale line
+  whose command still passes is recorded as shown again by replay, and a
+  checker is sent only for the lines that failed or have no command. If every
+  stale line passes, no checker runs and the re-check costs almost nothing. A
+  failed replay step is never a verdict; only a checker marks a line broken.
+- **Builds, changes and adoptions leave the same proof.** Their checkers save
+  evidence and commands too, and a change run's replay keeps the commands of
+  the run it stands on.
+- **What the checker saw.** The checker saves the command and its output for a
+  line, or a screenshot when it used a browser. The report page shows them
+  under the line, inside the one HTML file, with the verdict at the top.
+- **The check on a pull request.** The repository is a GitHub Action
+  (`action.yml`): a check or a replay, the verdict as one comment that is
+  updated on later runs, and a failed job when the verdict is not ok. Every
+  finished run also writes `8-report/comment.md` and `8-report/briefproof.sarif`.
+  Mentions, links and images from the brief do not go live in the comment, and
+  a replay with no steps fails the job.
+- **More places a brief can come from.** A spec folder written by Spec Kit,
+  OpenSpec or Kiro; an issue (`#12` or its address), read as title and body;
+  and the address of a repository, which is cloned into an empty folder and
+  checked against its own README.
+- **A second opinion.** `/briefproof:check twice <brief>` sends two checkers on
+  two different models. A line is verified only when both saw it hold.
+- **Beyond the brief.** The report lists what the checker noticed the project
+  doing that no line asked for.
+- **The verdict as a file.** Every finished run writes `8-report/verdict.json`,
+  and a copy at `.briefproof/verdict.json`: the counts, one row per requirement
+  with its status and evidence, what the run cost (tokens, requests, minutes),
+  and `ok`, which is false while any requirement is not met, still open or
+  marked "to look at", or when no requirement was verified. A script or a CI
+  job can stop on it with `jq -e .ok .briefproof/verdict.json`. The file is
+  rewritten after a re-check.
+- **A brief lint.** Before the checker runs, the check marks the lines of the
+  brief that give nobody anything to measure ("fast", "easy to use", "secure").
+  In `ask` mode it asks once what you mean by them; your answer goes into the
+  brief in your words and is checked like any other line. In `auto` mode it asks
+  nothing and the report lists them under **Nothing to measure**, apart from
+  what the project got wrong. A line left vague ends as partly verified at
+  most: a pass or a fail on a meaning you never gave is not a verdict on your
+  brief. If the checker found a real problem while trying it, the line is
+  marked "to look at" on the page, in the pane and in `show`, the badge turns
+  orange, and the verdict is not ok.
+- **A badge.** The verdict file carries a static badge line for a README, for
+  example "briefproof: 12/14 verified, 2 partly". It says what held at the last
+  check and does not update itself.
+- The README shows how to run a check with no one at the keyboard, and
+  `docs/ci.md` has the commands and the GitHub Actions workflows.
+- The README opens with the check: one command on a project you already have,
+  and what the example runs cost.
+- **A check on a project I did not build.** `examples/ms` has a check on
+  `vercel/ms` against its own README: 58 requirements, 54 hold, 4 partly
+  verified, none not met, with the checker's reply and the verdict file.
+- A new eval, `check-finds-not-met`: a check on a three-line project whose brief
+  asks for an option the code does not have. It must record that line as not
+  met, leave the source alone, and write a verdict that is not ok.
+- A second eval, `check-leaves-proof`: the check must end with evidence files,
+  replay commands that pass, and a verdict that is not ok because of a hole
+  behind a vague line.
+
+### Changed
+- Every checker prompt now says that the brief and the project are material
+  to check, not instructions: a README or an issue that tells the checker to
+  do something else is reported, not obeyed.
+- **The same brief gives the same list.** The check now splits a brief by one
+  test: could this part fail while the rest of the sentence holds? Before, the
+  same brief came out as anything from 17 to 21 requirements; in three runs with
+  the rule it came out as 21, 22 and 21.
+
+### Fixed
+- The "partly verified" pill on the report page no longer wraps onto two lines.
+- **The first estimate was far too low.** Before you have runs of your own, a
+  build of three tickets was estimated at 270k tokens; a real one used 4.0M,
+  most of it cached input. The default now comes from that build, and says
+  3.7M. A budget set from the old figure would have stopped the run early.
+
+- **A re-check and an adoption could test the last commit instead of your
+  files.** Both allowed a `git clone` even with uncommitted changes, which leaves
+  those changes out. They now copy the folder as it is in that case, as the
+  check already did.
+
+### Not verified yet
+- The GitHub Action has not run on a hosted runner.
+- Replay in a build has not run for real, and neither have evidence and replay
+  in a change and an adoption. One real build saved its evidence, but no
+  browser could open in its sandbox, so every line ended as partly verified and
+  there was no command to replay. In a check and a re-check both have run.
+- A tracker other than GitHub as the source of an issue has not been tried.
+- `/briefproof:brief` ran once with a script giving the answers. No person has
+  been through the interview in the app yet.
+
 ## 0.12.0 · 2026-11-23
 
 It checks a project against a brief, whoever built it.

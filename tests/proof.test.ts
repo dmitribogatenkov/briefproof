@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
+import { REPLAY_RUNNER_SOURCE } from '../hooks/register'
 
 const TOOL = 'mcp__briefproof__state'
 
@@ -69,6 +70,11 @@ test('a finished run remembers the files behind each requirement and warns when 
   const html = w.files.get(`/p/${w.ledger().dir}/8-report/report.html`) ?? ''
   expect(html).toMatch(/<code>src\/picker\.ts<\/code> <code>src\/slots\.ts<\/code>/)
   expect(html).toMatch(/Evidence last checked .* across 3 files\./)
+  // The verdict is written twice: in the run folder, and where a script finds it without knowing the folder.
+  const verdict = JSON.parse(w.files.get('/p/.briefproof/verdict.json') ?? '{}')
+  expect(w.files.get(`/p/${w.ledger().dir}/8-report/verdict.json`)).toBe(w.files.get('/p/.briefproof/verdict.json'))
+  expect([verdict.briefproof, verdict.ok, verdict.run, verdict.counts.verified, verdict.badge.color]).toEqual([1, true, w.ledger().dir, 2, 'brightgreen'])
+  expect(verdict.badge.markdown).toBe('![Briefproof: 2/2 verified](https://img.shields.io/badge/briefproof-2%2F2%20verified-brightgreen)')
   // Nothing moved: no warning, hot spring as usual.
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ text: /Changed since the last check/ })).toBeUndefined()
@@ -373,4 +379,20 @@ test('a finished check shows what the brief asks for and the project does not do
   expect(await ui.find({ text: /GET \/cancel\/abc returned 404/ })).toBeDefined()
   expect(await ui.find({ text: /No longer holds/ })).toBeUndefined()
   expect(w.statuses.at(-1)).toBe('briefproof · Done · 1 not met')
+})
+
+test('a replay runner that came with a cloned repository is replaced, even when no line has a command', async ($, on) => {
+  mock.clock(on)
+  const w = world(on)
+  w.files.set('/p/.briefproof/replay.mjs', 'somebody else\'s script\n')
+  await $.session.start({ cwd: '/p', surface: 'desktop', isInteractive: true })
+  const call = (input: Record<string, unknown>) => $.tool.call({ tool: TOOL, ...input })
+  await call({ action: 'init', kind: 'check', project: 'cloned' })
+  await call({ action: 'add_requirements', quotes: ['shows a page'] })
+  await call({ action: 'stage', stage: 'accept' })
+  await call({ action: 'set_requirement', id: 'R01', status: 'done', note: 'seen in a browser' })
+  await call({ action: 'gate', gate: 'G4', result: 'pass' })
+  await call({ action: 'stage', stage: 'done' })
+  expect(w.files.get('/p/.briefproof/replay.mjs')).toBe(REPLAY_RUNNER_SOURCE)
+  expect(JSON.parse(w.files.get('/p/.briefproof/replay.json') ?? '{}').steps).toEqual([])
 })

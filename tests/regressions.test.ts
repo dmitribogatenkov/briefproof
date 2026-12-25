@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { RunState } from '../types'
-import { apply, fmtTokens, mdToHtml, newRun, reportPage, summary, ticketIn, verdictOf } from '../hooks/register'
+import { apply, fmtTokens, mdToHtml, newRun, reportPage, runVerdict, summary, ticketIn, verdictOf } from '../hooks/register'
 
 // One test per bug found by the source review before 0.10.0 shipped; each fails without its fix.
 
@@ -320,4 +320,24 @@ test('a check holds an existing project against a brief: four stages, one gate, 
   expect(html).toMatch(/<span class="pill broken">1 not met<\/span>/)
   expect(html).toMatch(/<div class="n">1\/3<\/div><div class="l">requirements verified<\/div>/)
   expect(html).not.toMatch(/<h2>Tickets<\/h2>|no longer hold/)
+  // The same run as a script reads it: not ok while a line is not met, and a badge that says so.
+  const v = runVerdict(s)
+  expect(v.ok).toBe(false)
+  expect(v.counts).toEqual({ requirements: 3, verified: 1, partly: 1, failed: 1, open: 0, deferred: 0, dropped: 0, concerns: 0, replayable: 0 })
+  expect(v.requirements[2]).toEqual({ id: 'R03', quote: 'a client can cancel by a link', status: 'broken', note: 'no cancel route: GET /cancel/abc returned 404' })
+  expect(v.badge.message).toBe('1/3 verified, 1 partly, 1 not met')
+  expect(v.badge.url).toBe('https://img.shields.io/badge/briefproof-1%2F3%20verified%2C%201%20partly%2C%201%20not%20met-red')
+  // A vague line the user made concrete: the meaning is a new line, the vague one is set aside, and neither blocks the gate.
+  let c = apply(null, { action: 'init', kind: 'check', project: 'Studio booking' }).next!
+  c = apply(c, { action: 'add_requirements', quotes: ['clients pick a service and a time', 'it is fast'] }).next!
+  expect(() => apply(c, { action: 'set_requirement', id: 'R02', status: 'deferred' })).toThrow(/reason/)
+  c = apply(c, { action: 'set_requirement', id: 'R02', status: 'deferred', reason: 'the booking page opens in under a second' }).next!
+  c = apply(c, { action: 'add_requirements', quotes: ['the booking page opens in under a second'] }).next!
+  c = apply(c, { action: 'set_requirement', id: 'R01', status: 'done', note: 'picked 10:00, saw it booked' }).next!
+  c = apply(c, { action: 'set_requirement', id: 'R03', status: 'done', note: 'curl -w reported 0.04s for /' }).next!
+  c = apply(c, { action: 'gate', gate: 'G4', result: 'pass' }).next!
+  expect(runVerdict(c).counts).toEqual({ requirements: 2, verified: 2, partly: 0, failed: 0, open: 0, deferred: 1, dropped: 0, concerns: 0, replayable: 0 })
+  // Partly verified alone is not a failure: ok, and yellow.
+  const p = runVerdict({ ...s, requirements: s.requirements.filter(r => r.id !== 'R03') })
+  expect([p.ok, p.badge.color, p.badge.message]).toEqual([true, 'yellow', '1/2 verified, 1 partly'])
 })
